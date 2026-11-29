@@ -2,6 +2,8 @@
 --// WORST Key System - TEST VERSION
 --//
 --// HOW IT DECIDES WHAT TO SHOW
+--//   * FIRST the window opens and checks the key system switch (Admin panel) for 2 seconds.
+--//        OFF -> flip -> "The script is keyless for now" -> your scripts.   ON -> the rest below.
 --//   * Mobile executor (Delta, Arceus X, Codex ...)  -> pop-up: "Are you on a CloudPhone?"
 --//        Yes -> KEY MODE : paste a key (the key is in the Discord key channel) + Unlock
 --//        No  -> AUTO MODE
@@ -73,7 +75,18 @@ local function isVerified()
 end
 
 ------------------------------------------------------------------ is this a mobile executor?
-local MOBILE_EXECUTORS = { "delta", "arceus", "codex", "hydrogen", "cryptic", "vega" }
+-- Is the key system switched on? (Admin panel > Key system). If the hub can't be reached it counts as ON.
+local function keySystemOn()
+	local ok, body = pcall(function()
+		return game:HttpGet(CONFIG.HUB_URL .. "/loader/status?t=" .. math.random(100000, 999999))
+	end)
+	if not ok then return true end
+	local okJ, data = pcall(function() return HttpService:JSONDecode(body) end)
+	if okJ and type(data) == "table" and data.key == false then return false end
+	return true
+end
+
+local MOBILE_EXECUTORS ={ "delta", "arceus", "codex", "hydrogen", "cryptic", "vega" }
 local execName = "Unknown"
 pcall(function() if typeof(identifyexecutor) == "function" then execName = tostring((identifyexecutor())) end end)
 local function isMobile()
@@ -379,7 +392,7 @@ local startHub   -- defined further down (YOUR SCRIPTS), used when the window fi
 local B_W, B_H = 680, 380   -- front
 local C_W, C_H = 420, 300   -- back: key accepted
 
-local function buildMain(mode)
+local function buildMain(mode, checkFirst)
 	local win = makeWindow(B_W, B_H)
 	local card, scale, shade = win.card, win.scale, win.shade
 	local busy = false
@@ -503,9 +516,11 @@ local function buildMain(mode)
 	chip(C_W / 2 + 84, 156, (mode == "key") and "Key works ✓" or "Discord verified ✓")
 
 	------------------------------------------------ FLIP (front to back) -> loading bar -> pop out -> loader
-	local function flipAndLoad(discordName)
+	local function flipAndLoad(discordName, keyless)
 		busy = true
-		if discordName then
+		if keyless then
+			thanks.Text = "The script is keyless for now"
+		elseif discordName then
 			local safe = tostring(discordName):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
 			thanks.Text = 'Thank you for joining our server, <font color="rgb(255,255,255)"><b>' .. safe .. '</b></font>'
 		end
@@ -641,32 +656,70 @@ local function buildMain(mode)
 
 		-- "..." after the status text while it waits
 		local waiting = true
+		local waitText = checkFirst and "Checking key system" or "Waiting for Discord verification"
+		if checkFirst then every.Text = "" footState.Text = "Checking..." end
 		task.spawn(function()
 			local n = 0
 			while alive and waiting do
 				n = n % 3 + 1
-				status.Text = "Waiting for Discord verification" .. string.rep(".", n)
+				status.Text = waitText .. string.rep(".", n)
 				task.wait(0.45)
 			end
 		end)
 
-		-- ask the site every CHECK_EVERY seconds
-		autoStartedAt = os.clock()
+		-- the ring turns into a check
+		local function ringToCheck(text)
+			waiting = false
+			tw(ringStroke, { Transparency = 1 }, 0.15)
+			task.wait(0.15)
+			ring.Visible, okWrap.Visible = false, true
+			tw(okScale, { Scale = 1 }, 0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			flame(okWrap, 1)
+			status.Text, every.Text = text, ""
+			tw(rowStroke, { Color = Color3.fromRGB(225, 225, 225), Thickness = 2 }, 0.25)
+			stepDone(1, "Done") stepDone(2, "Done") stepDone(3, "Done")
+		end
+
 		task.spawn(function()
+			-- FIRST: ask the script-hub if the key system is on (shows "Checking key system..." for 2 seconds)
+			if checkFirst then
+				local t0 = os.clock()
+				local on = keySystemOn()
+				local left = 2 - (os.clock() - t0)
+				if left > 0 then task.wait(left) end
+				if not alive or busy then return end
+				if not on then
+					-- key system OFF: skip straight to the opening part
+					busy = true
+					ringToCheck("Keyless for now!")
+					task.wait(0.8)
+					busy = false
+					flipAndLoad(nil, true)
+					return
+				end
+				if isMobile() or CONFIG.ASK_ON_PC then
+					-- key system ON + mobile: this window goes, the CloudPhone question comes
+					busy = true
+					waiting = false
+					win.popOut()
+					local cloud = askCloudPhone()
+					if cloud == nil then close() return end   -- closed with X
+					if alive then buildMain(cloud and "key" or "auto", false) end
+					return
+				end
+				-- key system ON + PC: carry on waiting for Discord verification
+				waitText = "Waiting for Discord verification"
+				every.Text = "checks every " .. CONFIG.CHECK_EVERY .. "s"
+				footState.Text = "Waiting to verify"
+			end
+
+			-- ask the site every CHECK_EVERY seconds
+			autoStartedAt = os.clock()
 			while alive and card.Parent and not busy do
 				local ok, yes, name = pcall(isVerified)
 				if ok and yes and not busy then
-					waiting = false
 					busy = true
-					-- the ring turns into a check
-					tw(ringStroke, { Transparency = 1 }, 0.15)
-					task.wait(0.15)
-					ring.Visible, okWrap.Visible = false, true
-					tw(okScale, { Scale = 1 }, 0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-					flame(okWrap, 1)
-					status.Text, every.Text = "Verified! Unlocking...", ""
-					tw(rowStroke, { Color = Color3.fromRGB(225, 225, 225), Thickness = 2 }, 0.25)
-					stepDone(1, "Done") stepDone(2, "Done") stepDone(3, "Done")
+					ringToCheck("Verified! Unlocking...")
 					task.wait(0.8)
 					busy = false
 					flipAndLoad(name)
@@ -732,14 +785,11 @@ startHub = function(key)
 end
 
 ------------------------------------------------------------------ START
+-- The window opens first and checks the key system switch (Admin panel > Key system) for 2 seconds.
+--   OFF -> straight to the opening part: "The script is keyless for now" -> your scripts
+--   ON  -> PC: waits for Discord verification.  Mobile: the CloudPhone question, like before.
 task.spawn(function()
-	local mode = "auto"
-	if isMobile() or CONFIG.ASK_ON_PC then
-		local cloud = askCloudPhone()
-		if cloud == nil then close() return end   -- closed with X
-		mode = cloud and "key" or "auto"
-	end
-	if alive then buildMain(mode) end
+	if alive then buildMain("auto", true) end
 end)
 
 print("[WORST Key] Loaded. Executor: " .. execName .. " | Test key: " .. CONFIG.TEST_KEY)
