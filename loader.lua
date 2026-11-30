@@ -59,11 +59,6 @@ local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
 
--- SPTS (Super Power Training Simulator) only: no loading bar - the "Verified!" card grows straight into the SPTS hub.
--- Every other game: nothing changes.
-local SPTS_PLACE = 2202352383
-local IS_SPTS = game.PlaceId == SPTS_PLACE
-
 -- Remember the CloudPhone key on the device, so the player doesn't paste it every run.
 -- Only works on executors that can save files (most mobile ones can). It's just the key, in the executor workspace.
 local KEY_FILE = "WORST_saved_key.txt"
@@ -299,7 +294,6 @@ local function makeWindow(w, h)
 	local hb
 	hb = connect(RunService.Heartbeat, function(dt)
 		if not card.Parent then hb:Disconnect() return end
-		if win.fading then return end
 		clock += dt
 		local s = math.max(scale.Scale, 0.01)
 		local cw, ch = card.AbsoluteSize.X / s, card.AbsoluteSize.Y / s
@@ -422,8 +416,6 @@ local startHub   -- defined further down (YOUR SCRIPTS), used when the window fi
 ------------------------------------------------------------------ THE MAIN WINDOW (mode = "key" or "auto")
 local B_W, B_H = 680, 380   -- front
 local C_W, C_H = 420, 300   -- back: key accepted
-local BACK_H = IS_SPTS and 258 or C_H   -- (SPTS: no loading bar, so the back is shorter)
-local CHIP_Y = IS_SPTS and 180 or 222
 
 local function buildMain(mode, checkFirst)
 	local win = makeWindow(B_W, B_H)
@@ -431,7 +423,7 @@ local function buildMain(mode, checkFirst)
 	local busy = false
 
 	local faceB = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(B_W, B_H), BackgroundTransparency = 1, ZIndex = 2 }, card)
-	local faceC = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(C_W, BACK_H), BackgroundTransparency = 1, ZIndex = 2, Visible = false }, card)
+	local faceC = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(C_W, C_H), BackgroundTransparency = 1, ZIndex = 2, Visible = false }, card)
 
 	------------------------------------------------ left side: logo + 3 steps + avatar
 	local logo = label(faceB, "W", 20, 38, 46, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
@@ -537,9 +529,8 @@ local function buildMain(mode, checkFirst)
 	corner(bar, 99)
 	new("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(110, 110, 110), Color3.fromRGB(240, 240, 240)) }, bar)
 	local pct = label(faceC, "0%", C_W / 2, 190, 12, C.sub, Enum.Font.GothamMedium, Enum.TextXAlignment.Center)
-	if IS_SPTS then barBack.Visible, pct.Visible = false, false end   -- (SPTS: the card turns into the hub instead)
 	local function chip(x, w, text)
-		local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x, CHIP_Y), Size = UDim2.fromOffset(w, 32), BackgroundColor3 = Color3.fromRGB(53, 53, 53), BorderSizePixel = 0 }, faceC)
+		local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x, 222), Size = UDim2.fromOffset(w, 32), BackgroundColor3 = Color3.fromRGB(53, 53, 53), BorderSizePixel = 0 }, faceC)
 		corner(f, 10)
 		stroke(f, Color3.fromRGB(110, 110, 110), 1)
 		local l = label(f, text, w / 2, 16, 12, Color3.new(1, 1, 1), Enum.Font.GothamMedium, Enum.TextXAlignment.Center)
@@ -567,56 +558,18 @@ local function buildMain(mode, checkFirst)
 		task.wait(0.31)
 		-- the back comes round
 		faceB.Visible, faceC.Visible = false, true
-		tw(card, { Size = UDim2.fromOffset(C_W, BACK_H) }, 0.38, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		tw(card, { Size = UDim2.fromOffset(C_W, C_H) }, 0.38, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		tw(shade, { BackgroundTransparency = 1 }, 0.38)
 		tw(icoScale, { Scale = 1 }, 0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		task.delay(0.2, function() flame(ico, 1.4) end)
 		task.spawn(function()
-			while alive and card.Parent and not win.fading do
+			while alive and card.Parent do
 				icoGlow.Size, icoGlow.BackgroundTransparency = UDim2.fromOffset(64, 64), 0.7
 				tw(icoGlow, { Size = UDim2.fromOffset(88, 88), BackgroundTransparency = 1 }, 1.2, Enum.EasingStyle.Sine)
 				task.wait(1.3)
 			end
 		end)
 		task.wait(0.4)
-		if IS_SPTS then
-			------------------------------------------------ SPTS: the card grows into the hub (no loading bar)
-			task.wait(0.5)   -- (the check finishes popping in)
-			local started = false
-			-- the hub calls this when it starts growing: the card grows to the hub's final spot + size and fades out, at the same time
-			local function morph(to)
-				started = true
-				if not (alive and card.Parent) then return end
-				win.fading = true
-				icoGlow.Visible = false
-				local dur = tonumber(to.dur) or 0.75
-				local fit = math.max(scale.Scale, 0.01)
-				tw(card, { Position = UDim2.fromOffset(to.x + to.w / 2, to.y + to.h / 2), Size = UDim2.fromOffset(to.w / fit, to.h / fit) },
-					dur, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)   -- (same curve as the hub's grow)
-				local fadeT = dur * 0.4
-				for _, d in ipairs({ card, table.unpack(card:GetDescendants()) }) do
-					local props = {}
-					if d:IsA("GuiObject") then props.BackgroundTransparency = 1 end
-					if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then props.TextTransparency, props.TextStrokeTransparency = 1, 1 end
-					if d:IsA("ImageLabel") or d:IsA("ImageButton") then props.ImageTransparency = 1 end
-					if d:IsA("UIStroke") then props.Transparency = 1 end
-					if next(props) then pcall(tw, d, props, fadeT) end
-				end
-				task.delay(dur + 0.05, close)
-			end
-			local abs, size = card.AbsolutePosition, card.AbsoluteSize
-			env.WORST_SPTSHandoff = { x = abs.X, y = abs.Y, w = size.X, h = size.Y, t = os.clock(), onStart = morph }
-			task.spawn(startHub, win.unlockKey)
-			-- wait for the hub to start growing; if it never does (not loaded, error), the card just pops out like before
-			local w0 = os.clock()
-			while alive and not started and os.clock() - w0 < 30 do task.wait(0.05) end
-			if alive and not started then
-				env.WORST_SPTSHandoff = nil
-				win.popOut()
-				close()
-			end
-			return
-		end
 		local t0 = os.clock()
 		while alive and os.clock() - t0 < CONFIG.LOAD_TIME do
 			local k = (os.clock() - t0) / CONFIG.LOAD_TIME
