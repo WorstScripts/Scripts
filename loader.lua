@@ -71,7 +71,10 @@ local function isVerified()
 	if not ok then return false end
 	local okJ, data = pcall(function() return HttpService:JSONDecode(body) end)
 	if not (okJ and type(data) == "table" and data.verified == true) then return false end
-	return true, (type(data.discord) == "string" and data.discord ~= "") and data.discord or nil
+	-- data.k = the loader key the site gives a verified player, so the script fetch below is accepted
+	-- even if it leaves on a different IP (IPv4 vs IPv6) than the one that verified.
+	local vkey = (type(data.k) == "string" and data.k ~= "") and data.k or nil
+	return true, (type(data.discord) == "string" and data.discord ~= "") and data.discord or nil, vkey
 end
 
 ------------------------------------------------------------------ is this a mobile executor?
@@ -716,8 +719,9 @@ local function buildMain(mode, checkFirst)
 			-- ask the site every CHECK_EVERY seconds
 			autoStartedAt = os.clock()
 			while alive and card.Parent and not busy do
-				local ok, yes, name = pcall(isVerified)
+				local ok, yes, name, vkey = pcall(isVerified)
 				if ok and yes and not busy then
+					if vkey then win.unlockKey = vkey end   -- send the loader key the site just gave us
 					busy = true
 					ringToCheck("Verified! Unlocking...")
 					task.wait(0.8)
