@@ -29,6 +29,7 @@ local CONFIG = {
 	                       -- it must answer  {"verified": true, "discord": "TheirDiscordName"}  or  {"verified": false}
 	VERIFY_PAGE = "",      -- optional: the page where players verify. Step 2 copies it. Empty = "Verify in our Discord server"
 	CHECK_EVERY = 3,       -- seconds between checks
+	FAILSAFE_SEC = 10,     -- if still not auto-verified after this long, ask the user for the key instead
 	TEST_MODE   = false,   -- true = AUTO MODE says "verified" after 6 seconds (just to see the animation). false = asks your site for real.
 
 	-- KEY MODE (cloud phones)
@@ -58,6 +59,9 @@ local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
+
+-- Super Power Training Simulator. Only for SPTS does the key card grow into the hub; every other game opens as before.
+local IS_SPTS = (game.PlaceId == 2202352383)
 
 -- Remember the CloudPhone key on the device, so the player doesn't paste it every run.
 -- Only works on executors that can save files (most mobile ones can). It's just the key, in the executor workspace.
@@ -569,6 +573,31 @@ local function buildMain(mode, checkFirst)
 				task.wait(1.3)
 			end
 		end)
+		-- SPTS ONLY: no loading bar. Hand the hub this card's spot and let it grow open from here.
+		-- The card stays up (showing "Verified!") while the hub downloads, then the hub calls onReady to fade it out as it grows in.
+		if IS_SPTS and not keyless and typeof(getgenv) == "function" then
+			barBack.Visible, pct.Visible = false, false
+			footState.Text = "Opening..."
+			task.wait(0.15)
+			local pos, size = card.AbsolutePosition, card.AbsoluteSize
+			local handed = false
+			local function handoff()
+				if handed then return end
+				handed = true
+				if typeof(getgenv) == "function" then getgenv().WORST_OpenFrom = nil end
+				win.popOut()
+				close()
+			end
+			getgenv().WORST_OpenFrom = { x = pos.X, y = pos.Y, w = size.X, h = size.Y, onReady = handoff }
+			local ok = startHub(win.unlockKey)
+			if not ok then
+				handoff()   -- scripts didn't load; just close the card like normal
+			else
+				task.delay(12, handoff)   -- safety: never leave the card stuck if the hub never grows
+			end
+			return
+		end
+
 		task.wait(0.4)
 		local t0 = os.clock()
 		while alive and os.clock() - t0 < CONFIG.LOAD_TIME do
@@ -761,6 +790,15 @@ local function buildMain(mode, checkFirst)
 					flipAndLoad(name)
 					return
 				end
+				-- FAILSAFE: if the IP never matches (verified on a different network / IP) let them type the key instead
+				if not busy and os.clock() - autoStartedAt > CONFIG.FAILSAFE_SEC then
+					busy, waiting = true, false
+					status.Text = "Couldn't auto-verify - enter your key"
+					task.wait(0.6)
+					win.popOut()
+					if alive then buildMain("key", false) end
+					return
+				end
 				task.wait(CONFIG.CHECK_EVERY)
 			end
 		end)
@@ -801,7 +839,7 @@ startHub = function(key)
 	end
 	if not (data and data.ok) then
 		warn("[WORST] Couldn't get the scripts: " .. tostring((data and data.error) or err or status))
-		return
+		return false
 	end
 	runScripts(data.scripts)
 	if typeof(getgenv) == "function" and getgenv().HubListen then   -- scripts you push live from the Admin panel
@@ -818,6 +856,7 @@ startHub = function(key)
 			end
 		end)
 	end
+	return true
 end
 
 ------------------------------------------------------------------ START
