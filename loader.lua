@@ -622,7 +622,7 @@ local function buildMain(mode, checkFirst)
 			end
 			local ok, good, name = pcall(checkKey, key)
 			if ok and good then
-				win.unlockKey = key:upper()
+				win.unlockKey = key   -- send it exactly as typed; the loader key has mixed case, so don't upper() it
 				stepDone(3, "Done")
 				task.spawn(flipAndLoad, name)
 			else
