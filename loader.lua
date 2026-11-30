@@ -59,6 +59,28 @@ local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
 
+-- Remember the CloudPhone key on the device, so the player doesn't paste it every run.
+-- Only works on executors that can save files (most mobile ones can). It's just the key, in the executor workspace.
+local KEY_FILE = "WORST_saved_key.txt"
+local hasFiles = typeof(writefile) == "function" and typeof(readfile) == "function" and typeof(isfile) == "function"
+local function saveKey(key)
+	if hasFiles and type(key) == "string" and key ~= "" then pcall(writefile, KEY_FILE, key) end
+end
+local function loadKey()
+	if not hasFiles then return nil end
+	local ok, isThere = pcall(isfile, KEY_FILE)
+	if not (ok and isThere) then return nil end
+	local ok2, text = pcall(readfile, KEY_FILE)
+	if ok2 and type(text) == "string" then
+		text = (text:gsub("^%s+", ""):gsub("%s+$", ""))
+		if text ~= "" then return text end
+	end
+	return nil
+end
+local function forgetKey()
+	if hasFiles and typeof(delfile) == "function" then pcall(delfile, KEY_FILE) end
+end
+
 -- AUTO MODE check: asks your site if this player is verified -> true / false, + their Discord username
 local autoStartedAt = os.clock()
 local function isVerified()
@@ -623,14 +645,24 @@ local function buildMain(mode, checkFirst)
 			local ok, good, name = pcall(checkKey, key)
 			if ok and good then
 				win.unlockKey = key   -- send it exactly as typed; the loader key has mixed case, so don't upper() it
+				saveKey(key)          -- remember it so the next run fills it in by itself
 				stepDone(3, "Done")
 				task.spawn(flipAndLoad, name)
 			else
+				forgetKey()           -- the saved key is wrong now (key changed) - drop it
 				showMsg('Wrong key  <font color="rgb(205,205,205)">· check it is the newest one, then try again</font>')
 				task.spawn(shake)
 			end
 		end
 		unlockBtn.MouseButton1Click:Connect(tryUnlock)
+
+		-- If we saved a key before, fill it in and try it once. If it still works, it unlocks on its own.
+		local remembered = loadKey()
+		if remembered then
+			box.Text = remembered
+			stepDone(2, "Done")
+			task.delay(0.25, function() if alive and not busy then tryUnlock() end end)
+		end
 		box.FocusLost:Connect(function(enter)
 			tw(boxStroke, { Color = C.stroke, Thickness = 1 }, 0.2)
 			if enter then tryUnlock() end
