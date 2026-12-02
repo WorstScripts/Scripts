@@ -38,7 +38,7 @@ local CONFIG = {
 	ASK_ON_PC   = false,   -- true = ask the CloudPhone question on PC too (for testing)
 
 	HUB_URL     = "https://script-hub.worstasaiya.workers.dev",   -- after "Verified!", your scripts come from here (Admin panel > Scripts)
-	LOAD_TIME   = 2.6,     -- seconds the loading bar takes
+	VERIFIED_TIME = 2,     -- seconds the "Verified!" card stays on screen before it pops out
 }
 
 -- KEY MODE check: return true when the key is right (this test only accepts CONFIG.TEST_KEY)
@@ -562,6 +562,8 @@ local function buildMain(mode, checkFirst)
 		task.wait(0.31)
 		-- the back comes round
 		faceB.Visible, faceC.Visible = false, true
+		local shownAt = os.clock()   -- the "Verified!" side is on screen from here
+		local function timeLeft() return math.max(0, CONFIG.VERIFIED_TIME - (os.clock() - shownAt)) end
 		tw(card, { Size = UDim2.fromOffset(C_W, C_H) }, 0.38, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 		tw(shade, { BackgroundTransparency = 1 }, 0.38)
 		tw(icoScale, { Scale = 1 }, 0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -589,19 +591,21 @@ local function buildMain(mode, checkFirst)
 				close()
 			end
 			getgenv().WORST_OpenFrom = { x = pos.X, y = pos.Y, w = size.X, h = size.Y, onReady = handoff }
-			local ok = startHub(win.unlockKey)
-			if not ok then
-				handoff()   -- scripts didn't load; just close the card like normal
-			else
-				task.delay(12, handoff)   -- safety: never leave the card stuck if the hub never grows
-			end
+			-- the card pops out after VERIFIED_TIME no matter how long the scripts take to download
+			-- (if the hub is ready sooner, it still closes the card early through onReady)
+			task.delay(timeLeft(), handoff)
+			task.spawn(function()
+				local ok = startHub(win.unlockKey)
+				if not ok then handoff() end   -- scripts didn't load; just close the card like normal
+			end)
 			return
 		end
 
 		task.wait(0.4)
 		local t0 = os.clock()
-		while alive and os.clock() - t0 < CONFIG.LOAD_TIME do
-			local k = (os.clock() - t0) / CONFIG.LOAD_TIME
+		local loadTime = math.max(0.3, timeLeft() - 0.35)   -- bar + the short pause after it = VERIFIED_TIME in total
+		while alive and os.clock() - t0 < loadTime do
+			local k = (os.clock() - t0) / loadTime
 			local e = 1 - (1 - k) ^ 2
 			bar.Size = UDim2.fromScale(e, 1)
 			pct.Text = math.floor(e * 100) .. "%"
